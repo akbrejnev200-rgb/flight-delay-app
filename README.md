@@ -9,7 +9,7 @@ Application Streamlit d'analyse et de prédiction des retards aériens aux État
 - **Accueil** : indicateurs clés, carte des aéroports, évolution 2019-2023.
 - **Exploration** : carte des routes, retards par compagnie, par heure et par jour.
 - **Analyse approfondie** : corrélations, heatmaps, enseignements.
-- **Prédiction** : estimation du risque qu'un vol arrive avec plus de 15 minutes de retard.
+- **Prédiction** : risque qu'un vol arrive avec plus de 15 minutes de retard, avant le départ ou une fois l'avion parti.
 
 ## Données
 
@@ -17,24 +17,35 @@ Application Streamlit d'analyse et de prédiction des retards aériens aux État
 - Nettoyage : vols annulés retirés, colonnes connues seulement après le vol retirées (causes de retard, heures de décollage et d'atterrissage), valeurs aberrantes filtrées. 48 536 vols conservés.
 - Cible : retard à l'arrivée supérieur à 15 minutes (17,7 % des vols).
 
-## Modèle et résultats
+## Deux modèles, deux usages
 
-Random Forest (100 arbres, profondeur 10), 13 variables : retard au départ, compagnie, aéroports, distance, durée prévue, heure, jour, mois, saison. Découpage stratifié 80 / 20 (9 708 vols en test).
+Le retard au départ explique l'essentiel du retard à l'arrivée, mais il n'est connu qu'une fois l'avion parti. L'application propose donc deux modèles Random Forest, choisis selon que le vol est parti ou non.
 
-| Métrique | Modèle (jeu de test) | Règle simple : « retard au départ > 15 min » |
+| Métrique (jeu de test, 9 708 vols, 17,7 % de retards) | Vol parti (avec retard au départ) | Avant le départ |
 |---|---|---|
-| Accuracy | 93,4 % | 92,7 % |
-| Précision (classe « retardé ») | 92 % | 80 % |
-| Rappel (classe « retardé ») | 69 % | 78 % |
-| AUC-ROC | 0,913 | 0,922 (retard au départ seul) |
+| AUC-ROC | 0,913 | 0,633 |
+| Retards détectés (rappel) | 69 % | 44 % |
+| Précision quand le modèle annonce un retard | 92 % | 27 % |
+| F1 (classe « retardé ») | 0,79 | 0,33 |
 
-La règle simple est calculée sur l'ensemble des vols nettoyés, à titre de comparaison.
+- **Vol parti** : 13 variables, dont le retard au départ. Il sert à anticiper l'heure d'arrivée.
+- **Avant le départ** : mêmes variables sans le retard au départ, plus les taux de retard historiques de la compagnie, des aéroports, de la ligne et de l'heure. Ces taux sont calculés uniquement sur les données d'entraînement, pour éviter toute fuite. Les classes sont rééquilibrées pour que le modèle ne réponde pas « à l'heure » à chaque fois.
 
-## Lecture des résultats
+Découpage stratifié 80 / 20. Un découpage temporel (entraînement 2019-2022, test 2023) donne des résultats du même ordre.
 
-Le retard au départ explique à lui seul l'essentiel du retard à l'arrivée : la règle simple fait presque aussi bien que le modèle. Le modèle apporte surtout de la **précision** (moins de fausses alertes) au prix d'un rappel plus faible.
+## Ce que montre la comparaison
 
-Le modèle est donc pertinent **une fois l'avion parti**, pour anticiper l'arrivée. Pour prédire un retard **avant le départ**, il faut le réentraîner sans la variable de retard au départ : c'est la prochaine étape du projet.
+- **L'accuracy est trompeuse ici.** Un modèle qui répond toujours « à l'heure » obtient 82 % d'accuracy sans détecter un seul retard. C'est pourquoi l'application affiche l'AUC, le rappel et la précision.
+- **Mettre le retard au départ à 0 ne remplace pas un modèle dédié.** Pour le modèle « vol parti », 0 signifie « parti à l'heure » : il prédit alors « à l'heure » pour tous les vols du jeu de test. D'où le second modèle.
+- **Avant le départ, la prédiction reste difficile** avec ces seules variables (AUC 0,63). Les pistes d'amélioration sont la météo, le retard du vol précédent du même avion et le trafic des aéroports, absents de cet échantillon.
+
+## Reproduire les modèles
+
+```bash
+python train_models.py
+```
+
+Le script entraîne les deux modèles, sauvegarde les fichiers de `models/` et leurs métriques dans `models/model_info.json`. Le notebook `Retard_vol.ipynb` contient le nettoyage et l'analyse exploratoire.
 
 ## Stack technique
 
@@ -47,4 +58,3 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
-Le notebook `Retard_vol.ipynb` contient le nettoyage, l'analyse exploratoire et l'entraînement du modèle.
