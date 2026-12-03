@@ -99,7 +99,7 @@ def load_data():
     df['FL_DATE']     = pd.to_datetime(df['FL_DATE'])
     df['MONTH']       = df['FL_DATE'].dt.month
     df['YEAR']        = df['FL_DATE'].dt.year
-    df['DAY_OF_WEEK'] = df['FL_DATE'].dt.dayofweek
+    df['DAY_OF_WEEK'] = df['FL_DATE'].dt.day_of_week
     df['HOUR_DEP']    = (df['CRS_DEP_TIME'] // 100).astype(int)
     df['IS_WEEKEND']  = (df['DAY_OF_WEEK'] >= 5).astype(int)
 
@@ -124,12 +124,16 @@ def load_model():
     le_airline = joblib.load(os.path.join(base, 'le_airline.pkl'))
     le_origin  = joblib.load(os.path.join(base, 'le_origin.pkl'))
     le_dest    = joblib.load(os.path.join(base, 'le_dest.pkl'))
-    with open(os.path.join(base, 'model_info.json')) as f:
+    rf_avant   = joblib.load(os.path.join(base, 'random_forest_avant_depart.pkl'))
+    with open(os.path.join(base, 'model_info.json'), encoding='utf-8') as f:
         info = json.load(f)
-    return rf, le_airline, le_origin, le_dest, info
+    with open(os.path.join(base, 'taux_historiques.json'), encoding='utf-8') as f:
+        taux = json.load(f)
+    return rf, rf_avant, le_airline, le_origin, le_dest, info, taux
 
 df = load_data()
-rf, le_airline, le_origin, le_dest, model_info = load_model()
+rf, rf_avant, le_airline, le_origin, le_dest, model_info, taux_hist = load_model()
+M_VOL, M_AVANT = model_info['en_vol'], model_info['avant_depart']
 
 MOIS = ['Jan','Fév','Mar','Avr','Mai','Jun','Jul','Aoû','Sep','Oct','Nov','Déc']
 JOURS = ['Lun','Mar','Mer','Jeu','Ven','Sam','Dim']
@@ -151,11 +155,12 @@ with st.sidebar:
         "Prédiction ML"
     ], label_visibility="collapsed")
     st.markdown("<hr style='border-color:#1E2D3D;margin:20px 0;'>", unsafe_allow_html=True)
-    st.markdown("""<div style='font-size:11px;color:#3A5470;line-height:1.8;'>
+    st.markdown(f"""<div style='font-size:11px;color:#3A5470;line-height:1.8;'>
     Dataset : US Bureau of Transportation<br>
     50 000 vols · 18 compagnies<br>
-    Modèle : Random Forest<br>
-    Accuracy : 93% · AUC : 0.913
+    Modèles : Random Forest<br>
+    AUC en vol : {M_VOL['auc']:.3f}<br>
+    AUC avant départ : {M_AVANT['auc']:.3f}
     </div>""", unsafe_allow_html=True)
 
 
@@ -605,26 +610,26 @@ elif "Analyse" in page:
 elif "Prédiction" in page:
 
     st.markdown('<p class="section-title">Prédiction ML — Mon vol sera-t-il retardé ?</p>', unsafe_allow_html=True)
-    st.markdown('<p class="section-sub">Random Forest · Accuracy 93% · AUC-ROC 0.913</p>', unsafe_allow_html=True)
+    st.markdown('<p class="section-sub">Deux modèles Random Forest : un pour les vols déjà partis, un pour les vols pas encore partis</p>', unsafe_allow_html=True)
 
-    # Métriques modèle
+    # Métriques des deux modèles (jeu de test)
     c1, c2, c3, c4 = st.columns(4)
     with c1:
-        st.markdown(f"""<div class="kpi-card"><div class="kpi-label">Accuracy</div>
-          <div class="kpi-value">{model_info['accuracy']*100:.1f}%</div>
-          <div class="kpi-delta">▲ Sur données test</div></div>""", unsafe_allow_html=True)
+        st.markdown(f"""<div class="kpi-card"><div class="kpi-label">AUC - vol parti</div>
+          <div class="kpi-value">{M_VOL['auc']:.3f}</div>
+          <div class="kpi-delta">Avec le retard au départ</div></div>""", unsafe_allow_html=True)
     with c2:
-        st.markdown(f"""<div class="kpi-card" style="border-left-color:#10B981;"><div class="kpi-label">AUC-ROC</div>
-          <div class="kpi-value">{model_info['auc']:.3f}</div>
-          <div class="kpi-delta">▲ Très bon score</div></div>""", unsafe_allow_html=True)
+        st.markdown(f"""<div class="kpi-card" style="border-left-color:#10B981;"><div class="kpi-label">Retards détectés - vol parti</div>
+          <div class="kpi-value">{M_VOL['recall']*100:.0f}%</div>
+          <div class="kpi-delta">Précision : {M_VOL['precision']*100:.0f}%</div></div>""", unsafe_allow_html=True)
     with c3:
-        st.markdown(f"""<div class="kpi-card" style="border-left-color:#F59E0B;"><div class="kpi-label">Précision retard</div>
-          <div class="kpi-value">92%</div>
-          <div class="kpi-delta">▲ Quand il prédit retard</div></div>""", unsafe_allow_html=True)
+        st.markdown(f"""<div class="kpi-card" style="border-left-color:#F59E0B;"><div class="kpi-label">AUC - avant départ</div>
+          <div class="kpi-value">{M_AVANT['auc']:.3f}</div>
+          <div class="kpi-delta">Sans le retard au départ</div></div>""", unsafe_allow_html=True)
     with c4:
-        st.markdown(f"""<div class="kpi-card" style="border-left-color:#8B5CF6;"><div class="kpi-label">Algorithme</div>
-          <div class="kpi-value" style="font-size:18px;">Random Forest</div>
-          <div class="kpi-delta">▲ 100 arbres</div></div>""", unsafe_allow_html=True)
+        st.markdown(f"""<div class="kpi-card" style="border-left-color:#8B5CF6;"><div class="kpi-label">Retards détectés - avant départ</div>
+          <div class="kpi-value">{M_AVANT['recall']*100:.0f}%</div>
+          <div class="kpi-delta">Précision : {M_AVANT['precision']*100:.0f}%</div></div>""", unsafe_allow_html=True)
 
     st.markdown("<div style='height:24px'></div>", unsafe_allow_html=True)
     st.markdown("### ✈️ Entrez les informations de votre vol")
@@ -654,9 +659,11 @@ elif "Prédiction" in page:
 
     with col_c:
         st.markdown("**⏱️ Informations vol**")
+        pas_parti = st.checkbox("Mon vol n'est pas encore parti", value=True,
+            help="Coché : modèle sans retard au départ. Décoché : modèle qui utilise le retard au départ.")
         sel_dep_delay = st.number_input("Retard au départ (min)",
-            min_value=-40, max_value=600, value=0,
-            help="0 si départ à l'heure, négatif si en avance")
+            min_value=-40, max_value=600, value=0, disabled=pas_parti,
+            help="Négatif si l'avion est parti en avance")
         sel_distance = st.number_input("Distance (miles)",
             min_value=50, max_value=5000, value=800)
         sel_elapsed = st.number_input("Durée prévue (min)",
@@ -667,6 +674,10 @@ elif "Prédiction" in page:
     col_btn = st.columns([1,2,1])
     with col_btn[1]:
         predict_btn = st.button("🔮 Prédire le retard", use_container_width=True, type="primary")
+
+    if predict_btn and sel_origin == sel_dest:
+        st.error("L'aéroport de départ et l'aéroport d'arrivée doivent être différents.")
+        predict_btn = False
 
     if predict_btn:
         # Features dérivées
@@ -696,8 +707,7 @@ elif "Prédiction" in page:
         except:
             dest_enc = 0
 
-        X_pred = pd.DataFrame([[
-            sel_dep_delay,
+        structurelles = [
             airline_enc,
             origin_enc,
             dest_enc,
@@ -710,9 +720,24 @@ elif "Prédiction" in page:
             sel_month,
             get_saison(sel_month),
             1 if sel_distance > 1500 else 0
-        ]], columns=model_info['features'])
+        ]
 
-        proba    = rf.predict_proba(X_pred)[0][1]
+        if pas_parti:
+            prior = taux_hist['prior']
+            def taux(col, cle):
+                return taux_hist[col].get(str(cle), prior)
+            X_pred = pd.DataFrame([structurelles + [
+                taux('AIRLINE', sel_airline),
+                taux('ORIGIN', sel_origin),
+                taux('DEST', sel_dest),
+                taux('ROUTE', f"{sel_origin}-{sel_dest}"),
+                taux('HOUR_DEP', sel_hour),
+            ]], columns=model_info['features_avant_depart'])
+            proba = rf_avant.predict_proba(X_pred)[0][1]
+        else:
+            X_pred = pd.DataFrame([[sel_dep_delay] + structurelles],
+                                  columns=model_info['features'])
+            proba = rf.predict_proba(X_pred)[0][1]
         pred_cls = int(proba >= 0.5)
 
         st.markdown("<div style='height:16px'></div>", unsafe_allow_html=True)
@@ -770,15 +795,21 @@ elif "Prédiction" in page:
               <div style='font-size:13px;color:#0D1B2A;margin:4px 0;'>📅 {MOIS[sel_month-1]} · {JOURS[sel_dow]}</div>
               <div style='font-size:13px;color:#0D1B2A;margin:4px 0;'>🕐 {sel_hour:02d}h00</div>
               <div style='font-size:13px;color:#0D1B2A;margin:4px 0;'>📍 {sel_distance} miles</div>
-              <div style='font-size:13px;{"color:#EF4444" if sel_dep_delay > 0 else "color:#10B981"};margin:4px 0;'>
-              ⏱️ Retard départ : {sel_dep_delay} min</div>
+              <div style='font-size:13px;{"color:#6B7C93" if pas_parti else ("color:#EF4444" if sel_dep_delay > 0 else "color:#10B981")};margin:4px 0;'>
+              ⏱️ {"Vol pas encore parti" if pas_parti else f"Retard départ : {sel_dep_delay} min"}</div>
             </div>
             """, unsafe_allow_html=True)
 
         # Note méthodologique
         st.markdown("<div style='height:12px'></div>", unsafe_allow_html=True)
-        st.markdown("""<div class="insight-box orange">
-        ⚠️ <strong>Note importante :</strong> Le retard au départ est la feature la plus influente du modèle (85% d'importance).
-        Si vous ne connaissez pas encore le retard au départ (vol futur), mettez 0 pour une prédiction
-        basée uniquement sur les facteurs structurels (compagnie, heure, saison, route).
-        </div>""", unsafe_allow_html=True)
+        if pas_parti:
+            note = (f"<strong>Modèle avant départ</strong> (AUC {M_AVANT['auc']:.2f}) : il s'appuie sur la compagnie, "
+                    "la ligne, l'heure, la saison et les taux de retard historiques. Sans le retard au départ, "
+                    f"la prédiction reste difficile : il détecte environ {M_AVANT['recall']*100:.0f} % des retards, "
+                    "avec de nombreuses fausses alertes. Pour faire mieux, il faudrait des données météo "
+                    "et le retard du vol précédent du même avion.")
+        else:
+            note = (f"<strong>Modèle vol parti</strong> (AUC {M_VOL['auc']:.2f}) : le retard au départ explique "
+                    "l'essentiel du retard à l'arrivée. Ce modèle sert à anticiper l'heure d'arrivée "
+                    "une fois l'avion parti.")
+        st.markdown(f'<div class="insight-box orange">{note}</div>', unsafe_allow_html=True)
